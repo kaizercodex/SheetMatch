@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pencocok Data Excel — Cari Persamaan Lokal</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <link rel="stylesheet" href="./src/css/styles.css" />
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen">
+  <!-- Toast container -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden max-w-sm rounded-xl px-4 py-3 text-sm font-medium shadow-lg transition-all"></div>
+
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
+    <!-- Header -->
+    <header class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
+      <div>
+        <div class="flex items-center gap-2.5 flex-wrap">
+          <h1 class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">Pencocok Data Excel</h1>
+          <span class="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-xs font-medium text-emerald-700">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+            100% lokal di browser
+          </span>
+        </div>
+        <p class="text-sm text-slate-500 mt-1">Bandingkan 2 file Excel/CSV untuk mencari persamaan tanpa mengunggah data ke server.</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <button id="btnLoadSample" type="button" class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 transition">
+          Muat Contoh Data
+        </button>
+        <button id="btnReset" type="button" class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-500 hover:text-slate-700 hover:bg-slate-100 transition hidden">
+          Reset
+        </button>
+      </div>
+    </header>
+
+    <!-- Upload Cards -->
+    <section class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-5">
+      <!-- File 1 -->
+      <div class="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-sm font-semibold text-slate-900 flex items-center gap-2">
+            <span class="w-6 h-6 rounded-md bg-blue-600 text-white text-xs font-bold flex items-center justify-center">1</span>
+            File 1 (Data Utama)
+          </h2>
+          <span id="file1Badge" class="text-xs text-slate-400">Belum ada file</span>
+        </div>
+
+        <label id="dropZone1" class="flex flex-col items-center justify-center border-2 border-dashed border-slate-300 rounded-xl p-5 cursor-pointer hover:border-blue-400 hover:bg-slate-50 transition text-center">
+          <input id="fileInput1" type="file" accept=".xlsx,.xls,.csv,.ods" class="hidden" />
+          <svg class="w-7 h-7 text-slate-400 mb-2" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 16V4m0 0l-4 4m4-4l4 4M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2" />
+          </svg>
+          <span id="dropLabel1" class="text-sm font-medium text-slate-700">Klik atau tarik file Excel/CSV ke sini</span>
+          <span class="text-xs text-slate-400 mt-0.5">.xlsx, .xls, .csv</span>
+        </label>
+
+        <div id="config1" class="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4 hidden">
+          <div>
+            <label for="sheet1" class="block text-xs font-medium text-slate-600 mb-1">Sheet</label>
+            <select id="sheet1" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm focus:border-blue-500 focus:outline-none"></select>
+          </div>
+          <div>
+            <label for="headerRow1" class="block text-xs font-medium text-slate-600 mb-1">Baris Header</label>
+            <input id="headerRow1" type="number" min="1" max="50" value="1" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm focus:border-blue-500 focus:outline-none" />
+          </div>
+          <div>
+            <label for="keyCol1" class="block text-xs font-medium text-slate-600 mb-1">Kolom Kunci</label>
+            <select id="keyCol1" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm focus:border-blue-500 focus:outline-none"></select>
+          </div>
+        </div>
+      </div>
+
+      <!-- File 2 -->
+      <div class="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-sm font-semibold text-slate-900 flex items-center gap-2">
+            <span class="w-6 h-6 rounded-md bg-indigo-600 text-white text-xs font-bold flex items-center justify-center">2</span>
+            File 2 (Data Acuan)
+          </h2>
+          <span id="file2Badge" class="text-xs text-slate-400">Belum ada file</span>
+        </div>
+
+        <label id="dropZone2" class="flex flex-col items-center justify-center border-2 border-dashed border-slate-300 rounded-xl p-5 cursor-pointer hover:border-indigo-400 hover:bg-slate-50 transition text-center">
+          <input id="fileInput2" type="file" accept=".xlsx,.xls,.csv,.ods" class="hidden" />
+          <svg class="w-7 h-7 text-slate-400 mb-2" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 16V4m0 0l-4 4m4-4l4 4M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2" />
+          </svg>
+          <span id="dropLabel2" class="text-sm font-medium text-slate-700">Klik atau tarik file Excel/CSV ke sini</span>
+          <span class="text-xs text-slate-400 mt-0.5">.xlsx, .xls, .csv</span>
+        </label>
+
+        <div id="config2" class="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4 hidden">
+          <div>
+            <label for="sheet2" class="block text-xs font-medium text-slate-600 mb-1">Sheet</label>
+            <select id="sheet2" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm focus:border-indigo-500 focus:outline-none"></select>
+          </div>
+          <div>
+            <label for="headerRow2" class="block text-xs font-medium text-slate-600 mb-1">Baris Header</label>
+            <input id="headerRow2" type="number" min="1" max="50" value="1" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm focus:border-indigo-500 focus:outline-none" />
+          </div>
+          <div>
+            <label for="keyCol2" class="block text-xs font-medium text-slate-600 mb-1">Kolom Kunci</label>
+            <select id="keyCol2" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm focus:border-indigo-500 focus:outline-none"></select>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Options & Action Bar -->
+    <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm mb-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+      <div class="flex flex-wrap items-center gap-4 text-sm">
+        <div class="flex items-center gap-2">
+          <label for="matchMode" class="text-slate-600 font-medium">Mode:</label>
+          <select id="matchMode" class="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm focus:border-blue-500 focus:outline-none">
+            <option value="exact">Persis (Rekomendasi)</option>
+            <option value="contains">Mengandung kata (Parsial)</option>
+          </select>
+        </div>
+
+        <label class="inline-flex items-center gap-2 cursor-pointer select-none text-slate-700">
+          <input id="ignoreCase" type="checkbox" checked class="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
+          Abaikan huruf besar/kecil
+        </label>
+
+        <label class="inline-flex items-center gap-2 cursor-pointer select-none text-slate-700">
+          <input id="trimSpaces" type="checkbox" checked class="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
+          Abaikan spasi berlebih
+        </label>
+      </div>
+
+      <button id="btnCompare" type="button" disabled class="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:bg-slate-300 disabled:cursor-not-allowed transition">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 1010.5 18a7.5 7.5 0 006.15-3.35z" />
+        </svg>
+        Cari Persamaan
+      </button>
+    </section>
+
+    <!-- Results Section -->
+    <section id="resultsSection" class="hidden">
+      <!-- KPI Cards -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-5">
+        <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+          <div class="text-xs font-medium text-slate-500">Total Baris File 1</div>
+          <div id="kpiTotal1" class="text-2xl font-bold text-slate-900 mt-1">0</div>
+        </div>
+        <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-4 shadow-sm">
+          <div class="text-xs font-medium text-emerald-700">Persamaan (Ada di Keduanya)</div>
+          <div id="kpiMatched" class="text-2xl font-bold text-emerald-800 mt-1">0</div>
+        </div>
+        <div class="bg-amber-50 border border-amber-200 rounded-xl p-4 shadow-sm">
+          <div class="text-xs font-medium text-amber-700">Hanya di File 1</div>
+          <div id="kpiOnly1" class="text-2xl font-bold text-amber-800 mt-1">0</div>
+        </div>
+        <div class="bg-indigo-50 border border-indigo-200 rounded-xl p-4 shadow-sm">
+          <div class="text-xs font-medium text-indigo-700">Hanya di File 2</div>
+          <div id="kpiOnly2" class="text-2xl font-bold text-indigo-800 mt-1">0</div>
+        </div>
+      </div>
+
+      <!-- Table Card -->
+      <div class="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+        <!-- Toolbar -->
+        <div class="p-4 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+          <!-- Tabs -->
+          <div class="flex flex-wrap gap-1.5" role="tablist">
+            <button data-tab="matched" class="tab-btn px-3 py-1.5 rounded-lg text-sm font-semibold bg-emerald-600 text-white transition">
+              Persamaan (<span id="tabCountMatched">0</span>)
+            </button>
+            <button data-tab="only1" class="tab-btn px-3 py-1.5 rounded-lg text-sm font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 transition">
+              Hanya File 1 (<span id="tabCountOnly1">0</span>)
+            </button>
+            <button data-tab="only2" class="tab-btn px-3 py-1.5 rounded-lg text-sm font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 transition">
+              Hanya File 2 (<span id="tabCountOnly2">0</span>)
+            </button>
+          </div>
+
+          <!-- Search & Export -->
+          <div class="flex flex-wrap items-center gap-2">
+            <input id="searchInput" type="text" placeholder="Cari di tabel hasil..." class="rounded-lg border border-slate-300 px-3 py-1.5 text-sm w-full sm:w-52 focus:border-blue-500 focus:outline-none" />
+            <button id="btnExportXlsx" type="button" class="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-800 transition">
+              Download Excel
+            </button>
+            <button id="btnExportCsv" type="button" class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100 transition">
+              CSV
+            </button>
+          </div>
+        </div>
+
+        <!-- Partial match note -->
+        <div id="partialNote" class="hidden px-4 py-2 bg-amber-50 border-b border-amber-200 text-xs text-amber-800">
+          Mode <strong>Mengandung kata</strong> aktif: hasil bisa mencakup kecocokan parsial (cek ulang secara manual jika kata kunci terlalu pendek).
+        </div>
+
+        <!-- Table -->
+        <div class="overflow-x-auto table-scroll max-h-[520px]">
+          <table class="w-full text-left border-collapse text-sm">
+            <thead id="resultThead" class="bg-slate-100 sticky top-0 z-10 text-xs uppercase tracking-wider text-slate-600"></thead>
+            <tbody id="resultTbody" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+
+        <!-- Pagination -->
+        <div class="px-4 py-3 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-slate-500">
+          <div id="pageInfo">Menampilkan 0 baris</div>
+          <div class="flex items-center gap-2">
+            <button id="btnPrevPage" type="button" class="px-2.5 py-1 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed">Sebelumnya</button>
+            <span id="pageNum" class="font-medium text-slate-700">1 / 1</span>
+            <button id="btnNextPage" type="button" class="px-2.5 py-1 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed">Berikutnya</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Empty Hint -->
+    <section id="emptyState" class="bg-white border border-slate-200 rounded-2xl p-8 text-center text-slate-500">
+      <p class="text-sm">Unggah <strong>File 1</strong> dan <strong>File 2</strong> di atas, pilih kolom yang ingin dicocokkan (misalnya <strong>Nama Barang</strong> atau <strong>ID FINA</strong>), lalu klik <strong>Cari Persamaan</strong>.</p>
+      <p class="text-xs text-slate-400 mt-2">Ingin coba dulu? Klik tombol <strong>Muat Contoh Data</strong> di kanan atas.</p>
+    </section>
+  </div>
+
+  <script src="./src/js/app.js"></script>
+</body>
+</html>
