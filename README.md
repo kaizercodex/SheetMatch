@@ -2,6 +2,8 @@
 
 Aplikasi web statis untuk membandingkan dua file spreadsheet (`.xlsx`, `.xls`, `.csv`, `.ods`) langsung di browser tanpa mengunggah data ke server.
 
+**Live Demo:** https://kaizercodex.github.io/SheetMatch/
+
 ## Struktur Folder
 
 ```text
@@ -17,6 +19,7 @@ SheetMatch/
 
 ## Cara Menjalankan
 
+- **Online (GitHub Pages)**: buka [https://kaizercodex.github.io/SheetMatch/](https://kaizercodex.github.io/SheetMatch/).
 - **Langsung di browser (`file://`)**: buka `index.html` dua kali klik di browser modern.
 - **Via server lokal** (opsional): jalankan `python3 -m http.server 8080` di folder ini lalu buka `http://localhost:8080`.
 
