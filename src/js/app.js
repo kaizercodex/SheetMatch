@@ -1,22 +1,39 @@
 (() => {
   'use strict';
 
+  const Core = window.SheetMatchCore;
   const PAGE_SIZE = 100;
+
+  const createEmptyFileState = () => ({
+    name: '',
+    workbook: null,
+    sheetName: '',
+    headerRow: 1,
+    headers: [],
+    rows: [],
+    keyCol: '',
+    keyCol2: '',
+    valCol: '',
+    showPreview: false
+  });
 
   const state = {
     files: {
-      1: { name: '', workbook: null, sheetName: '', headerRow: 1, headers: [], rows: [], keyCol: '' },
-      2: { name: '', workbook: null, sheetName: '', headerRow: 1, headers: [], rows: [], keyCol: '' }
+      1: createEmptyFileState(),
+      2: createEmptyFileState()
     },
     results: {
       matched: [],
       only1: [],
       only2: [],
-      headers1: [],
-      headers2: []
+      headersMatched: [],
+      headersOnly1: [],
+      headersOnly2: [],
+      summary: null
     },
     activeTab: 'matched',
     searchQuery: '',
+    onlyValueDiff: false,
     page: 1,
     compared: false
   };
@@ -26,7 +43,7 @@
   let toastTimer = null;
 
   /**
-   * Display a temporary toast notification in the bottom-right corner.
+   * Display a temporary toast notification.
    */
   function showToast(msg, type = 'info') {
     const toast = el('toast');
@@ -43,18 +60,6 @@
     toastTimer = setTimeout(() => toast.classList.add('hidden'), 3200);
   }
 
-  function normalizeValue(val) {
-    if (val === null || val === undefined) return '';
-    let s = String(val);
-    if (el('trimSpaces').checked) {
-      s = s.trim().replace(/\s+/g, ' ');
-    }
-    if (el('ignoreCase').checked) {
-      s = s.toLowerCase();
-    }
-    return s;
-  }
-
   function escapeHtml(str) {
     return String(str ?? '')
       .replace(/&/g, '&amp;')
@@ -63,30 +68,126 @@
       .replace(/"/g, '&quot;');
   }
 
+  function syncActionButtons() {
+    const f1 = state.files[1];
+    const f2 = state.files[2];
+    const hasAnyFile = Boolean(f1.workbook || f2.workbook);
+    const readyToCompare = Boolean(f1.workbook && f1.keyCol && f2.workbook && f2.keyCol);
+
+    el('btnCompare').disabled = !readyToCompare;
+    el('btnReset').classList.toggle('hidden', !hasAnyFile);
+    el('btnSwapFiles').classList.toggle('hidden', !hasAnyFile);
+  }
+
   /**
-   * Heuristic: prefer a row in the first 10 rows with the most non-empty cells
-   * and common inventory/item header keywords.
+   * Populate key column, optional secondary key, and value column dropdowns for a slot.
    */
-  function detectHeaderRow(aoa) {
-    const keywords = ['nama barang', 'id fina', 'kode barang', 'sku', 'kategori', 'satuan', 'gudang', 'stok', 'nama'];
-    let bestRow = 1;
-    let bestScore = -1;
-    const limit = Math.min(aoa.length, 10);
-    for (let i = 0; i < limit; i++) {
-      const row = aoa[i] || [];
-      const nonEmpty = row.filter(c => c !== null && c !== undefined && String(c).trim() !== '');
-      if (nonEmpty.length === 0) continue;
-      let score = nonEmpty.length;
-      const lowerCells = nonEmpty.map(c => String(c).toLowerCase());
-      for (const kw of keywords) {
-        if (lowerCells.some(c => c.includes(kw))) score += 5;
-      }
-      if (score > bestScore) {
-        bestScore = score;
-        bestRow = i + 1;
-      }
+  function populateSlotSelectors(slot) {
+    const f = state.files[slot];
+    const headers = f.headers;
+    const headerOptions = headers.map(h => `<option value="${escapeHtml(h)}">${escapeHtml(h)}</option>`).join('');
+
+    // Primary key column
+    const keySelect = el(`keyCol${slot}`);
+    keySelect.innerHTML = headerOptions;
+    if (f.keyCol && headers.includes(f.keyCol)) {
+      keySelect.value = f.keyCol;
+    } else {
+      f.keyCol = Core.pickDefaultKeyColumn(headers);
+      keySelect.value = f.keyCol;
     }
-    return bestRow;
+
+    // Optional secondary key column
+    const key2Select = el(`keyCol2_${slot}`);
+    key2Select.innerHTML = `<option value="">(Tidak pakai)</option>${headerOptions}`;
+    if (f.keyCol2 && headers.includes(f.keyCol2) && f.keyCol2 !== f.keyCol) {
+      key2Select.value = f.keyCol2;
+    } else {
+      f.keyCol2 = '';
+      key2Select.value = '';
+    }
+
+    // Optional value comparison column
+    const valSelect = el(`valCol${slot}`);
+    valSelect.innerHTML = `<option value="">Nilai File ${slot}: Tidak dibandingkan</option>${headerOptions}`;
+    valSelect.disabled = headers.length === 0;
+    if (f.valCol && headers.includes(f.valCol)) {
+      valSelect.value = f.valCol;
+    } else {
+      f.valCol = '';
+      valSelect.value = '';
+    }
+  }
+
+  /**
+   * Render up to 5 preview rows inside the upload card for header verification.
+   */
+  function renderPreview(slot) {
+    const f = state.files[slot];
+    const wrap = el(`previewWrap${slot}`);
+    const btn = el(`btnPreview${slot}`);
+    const thead = el(`previewThead${slot}`);
+    const tbody = el(`previewTbody${slot}`);
+
+    wrap.classList.toggle('hidden', !f.showPreview);
+    btn.textContent = f.showPreview ? 'Sembunyikan Preview' : 'Lihat Preview (5 baris)';
+
+    if (!f.showPreview) return;
+
+    if (f.headers.length === 0) {
+      thead.innerHTML = '';
+      tbody.innerHTML = '<tr><td class="p-3 text-slate-400">Tidak ada kolom terbaca.</td></tr>';
+      return;
+    }
+
+    thead.innerHTML = `<tr>${f.headers.map(h => {
+      const isKey = h === f.keyCol || (f.keyCol2 && h === f.keyCol2);
+      return `<th class="px-2.5 py-1.5 font-semibold whitespace-nowrap border-b border-slate-200 ${isKey ? 'text-blue-700 bg-blue-50/70' : ''}">${escapeHtml(h)}</th>`;
+    }).join('')}</tr>`;
+
+    const sampleRows = f.rows.slice(0, 5);
+    if (sampleRows.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="${f.headers.length}" class="p-3 text-center text-slate-400">Tidak ada baris data setelah baris header.</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = sampleRows.map(r => (
+      `<tr>${f.headers.map(h => `<td class="px-2.5 py-1.5 whitespace-nowrap text-slate-600">${escapeHtml(r[h] ?? '')}</td>`).join('')}</tr>`
+    )).join('');
+  }
+
+  /**
+   * Synchronize all UI controls for a slot from state.files[slot].
+   */
+  function syncSlotUI(slot) {
+    const f = state.files[slot];
+    const sheetSel = el(`sheet${slot}`);
+
+    if (!f.workbook) {
+      el(`fileInput${slot}`).value = '';
+      el(`dropLabel${slot}`).textContent = 'Klik atau tarik file Excel/CSV ke sini';
+      el(`file${slot}Badge`).textContent = 'Belum ada file';
+      el(`file${slot}Badge`).className = 'text-xs text-slate-400';
+      el(`config${slot}`).classList.add('hidden');
+      sheetSel.innerHTML = '';
+      populateSlotSelectors(slot);
+      renderPreview(slot);
+      syncActionButtons();
+      return;
+    }
+
+    el(`dropLabel${slot}`).textContent = f.name;
+    el(`config${slot}`).classList.remove('hidden');
+    sheetSel.innerHTML = f.workbook.SheetNames.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
+    sheetSel.value = f.sheetName;
+    el(`headerRow${slot}`).value = f.headerRow;
+
+    el(`file${slot}Badge`).textContent = `${f.rows.length} baris · ${f.headers.length} kolom`;
+    el(`file${slot}Badge`).className = 'text-xs font-medium text-emerald-700';
+
+    populateSlotSelectors(slot);
+    renderPreview(slot);
+    syncActionButtons();
   }
 
   function parseSheet(slot) {
@@ -126,27 +227,7 @@
 
     f.headers = headers;
     f.rows = rows;
-
-    const keySelect = el(`keyCol${slot}`);
-    const prevKey = f.keyCol;
-    keySelect.innerHTML = headers.map(h => `<option value="${escapeHtml(h)}">${escapeHtml(h)}</option>`).join('');
-
-    if (prevKey && headers.includes(prevKey)) {
-      keySelect.value = prevKey;
-      f.keyCol = prevKey;
-    } else {
-      const preferred = headers.find(h => h.toLowerCase().includes('nama barang'))
-        || headers.find(h => h.toLowerCase().includes('id fina'))
-        || headers.find(h => h.toLowerCase().includes('kode barang'))
-        || headers.find(h => h.toLowerCase().includes('nama'))
-        || headers[0] || '';
-      keySelect.value = preferred;
-      f.keyCol = preferred;
-    }
-
-    el(`file${slot}Badge`).textContent = `${rows.length} baris`;
-    el(`file${slot}Badge`).className = 'text-xs font-medium text-emerald-700';
-    updateCompareButton();
+    syncSlotUI(slot);
   }
 
   function handleWorkbook(slot, workbook, fileName) {
@@ -155,18 +236,9 @@
     f.workbook = workbook;
     f.sheetName = workbook.SheetNames[0] || '';
 
-    const sheetSel = el(`sheet${slot}`);
-    sheetSel.innerHTML = workbook.SheetNames.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
-    sheetSel.value = f.sheetName;
-
     const ws = workbook.Sheets[f.sheetName];
     const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
-    f.headerRow = detectHeaderRow(aoa);
-    el(`headerRow${slot}`).value = f.headerRow;
-
-    el(`dropLabel${slot}`).textContent = fileName;
-    el(`config${slot}`).classList.remove('hidden');
-    el('btnReset').classList.remove('hidden');
+    f.headerRow = Core.detectHeaderRow(aoa);
 
     parseSheet(slot);
     showToast(`File ${slot} berhasil dimuat: ${fileName}`, 'success');
@@ -191,112 +263,100 @@
     reader.readAsArrayBuffer(file);
   }
 
-  function updateCompareButton() {
-    const ready = Boolean(
-      state.files[1].workbook && state.files[1].keyCol &&
-      state.files[2].workbook && state.files[2].keyCol
-    );
-    el('btnCompare').disabled = !ready;
+  function getActiveOptions() {
+    return {
+      mode: el('matchMode').value,
+      ignoreCase: el('ignoreCase').checked,
+      trimSpaces: el('trimSpaces').checked,
+      ignorePunctuation: el('ignorePunctuation').checked,
+      ignoreLeadingZeros: el('ignoreLeadingZeros').checked,
+      includeFile2Cols: el('includeFile2Cols').checked,
+      valueCol1: state.files[1].valCol,
+      valueCol2: state.files[2].valCol
+    };
   }
 
   function compareFiles() {
     const f1 = state.files[1];
     const f2 = state.files[2];
-    const mode = el('matchMode').value;
+    const options = getActiveOptions();
 
-    const keys2List = [];
-    const keys2Map = new Map();
-    for (const row of f2.rows) {
-      const raw = row[f2.keyCol];
-      const norm = normalizeValue(raw);
-      if (!norm) continue;
-      if (!keys2Map.has(norm)) {
-        keys2Map.set(norm, raw);
-        keys2List.push({ norm, raw, row });
-      }
+    if ((options.valueCol1 && !options.valueCol2) || (!options.valueCol1 && options.valueCol2)) {
+      showToast('Pilih kolom nilai pada kedua file untuk membandingkan nilai, atau kosongkan keduanya.', 'warn');
+      return;
     }
 
-    const matched = [];
-    const only1 = [];
-    const matchedKeys2 = new Set();
+    const keyCols1 = [f1.keyCol, f1.keyCol2].filter(Boolean);
+    const keyCols2 = [f2.keyCol, f2.keyCol2].filter(Boolean);
 
-    for (const row of f1.rows) {
-      const raw1 = row[f1.keyCol];
-      const norm1 = normalizeValue(raw1);
-      let found = false;
-      let matchedWith = '';
-
-      if (norm1) {
-        if (mode === 'exact') {
-          if (keys2Map.has(norm1)) {
-            found = true;
-            matchedWith = keys2Map.get(norm1);
-            matchedKeys2.add(norm1);
-          }
-        } else {
-          for (const item of keys2List) {
-            if (norm1.includes(item.norm) || item.norm.includes(norm1)) {
-              found = true;
-              matchedWith = item.raw;
-              matchedKeys2.add(item.norm);
-              break;
-            }
-          }
-        }
-      }
-
-      if (found) {
-        matched.push({ ...row, _Status: 'Ada', _CocokDengan: matchedWith });
-      } else {
-        only1.push({ ...row, _Status: 'Tidak Ada' });
-      }
+    if (keyCols1.length !== keyCols2.length) {
+      showToast('Jumlah kolom kunci File 1 dan File 2 harus sama (sama-sama 1 kunci atau 2 kunci).', 'warn');
+      return;
     }
 
-    const only2 = [];
-    for (const row of f2.rows) {
-      const raw2 = row[f2.keyCol];
-      const norm2 = normalizeValue(raw2);
-      if (!norm2 || !matchedKeys2.has(norm2)) {
-        only2.push({ ...row, _Status: 'Hanya File 2' });
-      }
-    }
+    const result = Core.compareDatasets({
+      rows1: f1.rows,
+      headers1: f1.headers,
+      keyCols1,
+      rows2: f2.rows,
+      headers2: f2.headers,
+      keyCols2,
+      options
+    });
 
-    state.results = {
-      matched,
-      only1,
-      only2,
-      headers1: ['_Status', ...f1.headers],
-      headers2: ['_Status', ...f2.headers]
-    };
+    state.results = result;
     state.compared = true;
+    state.onlyValueDiff = false;
     state.page = 1;
+    el('onlyValueDiff').checked = false;
 
-    el('kpiTotal1').textContent = f1.rows.length;
-    el('kpiMatched').textContent = matched.length;
-    el('kpiOnly1').textContent = only1.length;
-    el('kpiOnly2').textContent = only2.length;
+    const { summary } = result;
+    el('kpiTotal1').textContent = summary.total1;
+    el('kpiMatched').textContent = summary.matchedCount;
+    el('kpiOnly1').textContent = summary.only1Count;
+    el('kpiOnly2').textContent = summary.only2Count;
 
-    el('tabCountMatched').textContent = matched.length;
-    el('tabCountOnly1').textContent = only1.length;
-    el('tabCountOnly2').textContent = only2.length;
+    el('tabCountMatched').textContent = summary.matchedCount;
+    el('tabCountOnly1').textContent = summary.only1Count;
+    el('tabCountOnly2').textContent = summary.only2Count;
+    el('diffCountBadge').textContent = summary.valueDiffCount;
 
-    el('partialNote').classList.toggle('hidden', mode !== 'contains');
+    // Duplicate warning banner
+    if (summary.hasAnyDuplicates) {
+      const parts = [];
+      if (summary.dupKeys1 > 0) parts.push(`${summary.dupKeys1} kunci duplikat (${summary.dupRows1} baris) di File 1`);
+      if (summary.dupKeys2 > 0) parts.push(`${summary.dupKeys2} kunci duplikat (${summary.dupRows2} baris) di File 2`);
+      el('dupBannerText').textContent = `Terdeteksi ${parts.join(' dan ')}. Periksa kolom Duplikat Kunci pada tabel hasil.`;
+      el('dupBanner').classList.remove('hidden');
+    } else {
+      el('dupBanner').classList.add('hidden');
+    }
+
+    el('partialNote').classList.toggle('hidden', summary.mode !== 'contains');
     el('emptyState').classList.add('hidden');
     el('resultsSection').classList.remove('hidden');
 
     renderTable();
-    showToast(`Selesai! Ditemukan ${matched.length} data yang sama.`, 'success');
+    showToast(`Selesai! Ditemukan ${summary.matchedCount} data yang sama.`, 'success');
   }
 
   function getActiveDataset() {
     const tab = state.activeTab;
-    const rows = state.results[tab] || [];
-    let headers = tab === 'only2' ? state.results.headers2 : state.results.headers1;
-    if (tab === 'matched' && el('matchMode').value === 'contains') {
-      headers = ['_Status', '_CocokDengan', ...state.files[1].headers];
+    const { summary } = state.results;
+    let rows = state.results[tab] || [];
+    let headers = tab === 'only2'
+      ? state.results.headersOnly2
+      : tab === 'only1'
+        ? state.results.headersOnly1
+        : state.results.headersMatched;
+
+    if (tab === 'matched' && summary && summary.compareValues && state.onlyValueDiff) {
+      rows = rows.filter(r => r._StatusNilai === 'Berbeda');
     }
+
     const q = state.searchQuery.trim().toLowerCase();
     if (!q) return { headers, rows };
+
     const filtered = rows.filter(r =>
       headers.some(h => String(r[h] ?? '').toLowerCase().includes(q))
     );
@@ -304,12 +364,21 @@
   }
 
   function headerDisplay(h) {
-    if (h === '_Status') return 'Status';
-    if (h === '_CocokDengan') return 'Cocok Dengan (File 2)';
-    return h;
+    const labels = {
+      _Status: 'Status',
+      _CocokDengan: 'Cocok Dengan (File 2)',
+      _Duplikat: 'Duplikat Kunci',
+      _StatusNilai: 'Status Nilai',
+      _SelisihNilai: 'Selisih (F1 - F2)'
+    };
+    return labels[h] || h;
   }
 
   function renderTable() {
+    const { summary } = state.results;
+    const showDiffFilter = Boolean(state.activeTab === 'matched' && summary && summary.compareValues);
+    el('onlyDiffWrap').classList.toggle('hidden', !showDiffFilter);
+
     document.querySelectorAll('.tab-btn').forEach(btn => {
       const isActive = btn.dataset.tab === state.activeTab;
       if (isActive) {
@@ -344,6 +413,7 @@
     if (pageRows.length === 0) {
       tbody.innerHTML = `<tr><td colspan="${headers.length}" class="p-8 text-center text-slate-400">Tidak ada data yang cocok dengan filter ini.</td></tr>`;
     } else {
+      const activeFile = state.activeTab === 'only2' ? state.files[2] : state.files[1];
       tbody.innerHTML = pageRows.map(r => {
         const cells = headers.map(h => {
           const val = r[h] ?? '';
@@ -355,7 +425,21 @@
                 : 'bg-indigo-100 text-indigo-800';
             return `<td class="px-3 py-2 whitespace-nowrap"><span class="inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${badgeClass}">${escapeHtml(val)}</span></td>`;
           }
-          const isKey = (state.activeTab === 'only2' ? h === state.files[2].keyCol : h === state.files[1].keyCol);
+          if (h === '_StatusNilai') {
+            const badgeClass = val === 'Sama' ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800';
+            return `<td class="px-3 py-2 whitespace-nowrap"><span class="inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${badgeClass}">${escapeHtml(val)}</span></td>`;
+          }
+          if (h === '_Duplikat') {
+            const isDup = val && val !== '-';
+            return `<td class="px-3 py-2 whitespace-nowrap">${isDup
+              ? `<span class="inline-block rounded-full bg-amber-100 text-amber-800 px-2 py-0.5 text-xs font-semibold">${escapeHtml(val)}</span>`
+              : '<span class="text-slate-400">-</span>'}</td>`;
+          }
+          if (h === '_SelisihNilai') {
+            const isNonZero = typeof val === 'number' && val !== 0;
+            return `<td class="px-3 py-2 whitespace-nowrap ${isNonZero ? 'font-semibold text-rose-700' : 'text-slate-600'}">${escapeHtml(val)}</td>`;
+          }
+          const isKey = h === activeFile.keyCol || (activeFile.keyCol2 && h === activeFile.keyCol2);
           return `<td class="px-3 py-2 whitespace-nowrap ${isKey ? 'font-medium text-slate-900' : 'text-slate-600'}">${escapeHtml(val)}</td>`;
         }).join('');
         return `<tr class="hover:bg-slate-50">${cells}</tr>`;
@@ -381,24 +465,57 @@
     });
   }
 
+  function appendSheetWithWidths(wb, sheetName, rows, headers) {
+    const formatted = rowsToExportFormat(rows, headers);
+    const ws = XLSX.utils.json_to_sheet(formatted);
+    if (headers.length > 0) {
+      ws['!cols'] = Core.computeColumnWidths(rows, headers, headerDisplay);
+    }
+    XLSX.utils.book_append_sheet(wb, ws, sheetName);
+  }
+
   function exportXlsx() {
     if (!state.compared) return;
     if (typeof XLSX === 'undefined') {
       showToast('Library Excel tidak tersedia.', 'error');
       return;
     }
+
     const wb = XLSX.utils.book_new();
-    const matchedHeaders = el('matchMode').value === 'contains'
-      ? ['_Status', '_CocokDengan', ...state.files[1].headers]
-      : state.results.headers1;
+    const { matched, only1, only2, headersMatched, headersOnly1, headersOnly2, summary } = state.results;
+    const f1 = state.files[1];
+    const f2 = state.files[2];
 
-    const wsMatched = XLSX.utils.json_to_sheet(rowsToExportFormat(state.results.matched, matchedHeaders));
-    const wsOnly1 = XLSX.utils.json_to_sheet(rowsToExportFormat(state.results.only1, state.results.headers1));
-    const wsOnly2 = XLSX.utils.json_to_sheet(rowsToExportFormat(state.results.only2, state.results.headers2));
+    const summaryRows = [
+      { Keterangan: 'Waktu Ekspor', Nilai: new Date().toLocaleString('id-ID') },
+      { Keterangan: 'File 1 (Data Utama)', Nilai: `${f1.name} (Sheet: ${f1.sheetName})` },
+      { Keterangan: 'Kolom Kunci File 1', Nilai: [f1.keyCol, f1.keyCol2].filter(Boolean).join(' + ') },
+      { Keterangan: 'File 2 (Data Acuan)', Nilai: `${f2.name} (Sheet: ${f2.sheetName})` },
+      { Keterangan: 'Kolom Kunci File 2', Nilai: [f2.keyCol, f2.keyCol2].filter(Boolean).join(' + ') },
+      { Keterangan: 'Mode Pencocokan', Nilai: summary.mode === 'exact' ? 'Persis' : 'Mengandung kata (Parsial)' },
+      { Keterangan: 'Total Baris File 1', Nilai: summary.total1 },
+      { Keterangan: 'Total Baris File 2', Nilai: summary.total2 },
+      { Keterangan: 'Persamaan (Ada di Keduanya)', Nilai: summary.matchedCount },
+      { Keterangan: 'Hanya di File 1', Nilai: summary.only1Count },
+      { Keterangan: 'Hanya di File 2', Nilai: summary.only2Count },
+      { Keterangan: 'Kunci Duplikat File 1', Nilai: summary.dupKeys1 },
+      { Keterangan: 'Kunci Duplikat File 2', Nilai: summary.dupKeys2 }
+    ];
+    if (summary.compareValues) {
+      summaryRows.push(
+        { Keterangan: 'Pembanding Nilai', Nilai: `${summary.valueCol1} vs ${summary.valueCol2}` },
+        { Keterangan: 'Jumlah Baris Nilai Berbeda', Nilai: summary.valueDiffCount }
+      );
+    }
 
-    XLSX.utils.book_append_sheet(wb, wsMatched, 'Persamaan');
-    XLSX.utils.book_append_sheet(wb, wsOnly1, 'Hanya di File 1');
-    XLSX.utils.book_append_sheet(wb, wsOnly2, 'Hanya di File 2');
+    const summaryHeaders = ['Keterangan', 'Nilai'];
+    const wsSummary = XLSX.utils.json_to_sheet(summaryRows);
+    wsSummary['!cols'] = Core.computeColumnWidths(summaryRows, summaryHeaders);
+    XLSX.utils.book_append_sheet(wb, wsSummary, 'Ringkasan');
+
+    appendSheetWithWidths(wb, 'Persamaan', matched, headersMatched);
+    appendSheetWithWidths(wb, 'Hanya di File 1', only1, headersOnly1);
+    appendSheetWithWidths(wb, 'Hanya di File 2', only2, headersOnly2);
 
     XLSX.writeFile(wb, 'hasil_pencocokan_excel.xlsx');
     showToast('File hasil_pencocokan_excel.xlsx berhasil diunduh.', 'success');
@@ -428,60 +545,81 @@
     showToast(`File hasil_${state.activeTab}.csv berhasil diunduh.`, 'success');
   }
 
+  function swapFiles() {
+    const temp = state.files[1];
+    state.files[1] = state.files[2];
+    state.files[2] = temp;
+
+    syncSlotUI(1);
+    syncSlotUI(2);
+
+    if (state.files[1].workbook && state.files[2].workbook && state.compared) {
+      compareFiles();
+    } else {
+      state.compared = false;
+      el('resultsSection').classList.add('hidden');
+      el('emptyState').classList.remove('hidden');
+    }
+    showToast('Posisi File 1 dan File 2 ditukar.', 'info');
+  }
+
   function loadSampleData() {
     if (typeof XLSX === 'undefined') {
       showToast('Library Excel belum siap.', 'error');
       return;
     }
+
     const data1 = [
-      ['AUDIT REKONSILIASI SELISIH STOK (CONTOH)'],
-      ['No', 'ID FINA', 'Nama Barang', 'Kategori', 'Satuan', 'Stok Fisik'],
-      [1, 'M4.01.01.01', 'Amplas Nikken Grid 400', 'BHP', 'PCS', 384],
-      [2, 'M4.01.01.13', 'Amplas Nikken Kasar', 'BHP', 'PCS', 0],
-      [3, 'MT5.01.01.215', 'Carbon brush Bor Tangan GSB 550', 'BHP', 'SET', 0],
-      [4, 'M4.07.01.08', 'Jarum Jahit DB Size 160/23', 'BHP', 'PCS', 0],
-      [5, 'M4.03.01.38', 'Cat Pylox Metalic Silver 1701', 'BHP', 'KLG', 0],
-      [6, 'PK.02.02.01', 'Isolasi bening 2" NACHI Tape', 'Packing', 'PCS', 28]
+      ['REKAP DATA PELANGGAN & TRANSAKSI (CONTOH)'],
+      ['No', 'ID Pelanggan', 'Nama', 'Email', 'Kota', 'Nominal'],
+      [1, 'CUST-001', 'Andi Wijaya', 'andi.wijaya@mail.com', 'Jakarta', 1500000],
+      [2, 'CUST-002', 'Budi Santoso', 'budi.s@mail.com', 'Bandung', 850000],
+      [3, 'CUST-003', 'Citra Lestari', 'citra@mail.com', 'Surabaya', 2100000],
+      [4, 'CUST-004', 'Dewi Anggraini', 'dewi@mail.com', 'Medan', 450000],
+      [5, 'CUST-005', 'Eko Prasetyo', 'eko@mail.com', 'Yogyakarta', 1200000]
     ];
     const data2 = [
-      ['No', 'Kode Barang (SKU)', 'ID FINA', 'Nama Barang', 'Kategori', 'Selisih'],
-      [1, 'SKU-101', 'M4.01.01.01', 'amplas nikken grid 400 ', 'BHP', -2],
-      [2, 'SKU-102', 'MT5.01.01.215', 'Carbon brush Bor Tangan GSB 550', 'BHP', 1],
-      [3, 'SKU-103', 'M4.03.01.38', 'Cat Pylox Metalic Silver 1701', 'BHP', -1],
-      [4, 'SKU-104', 'M9.99.01.01', 'Sarung Tangan Safety Katun', 'APD', 5]
+      ['No', 'Kode Referensi', 'ID Pelanggan', 'Nama Lengkap', 'Email', 'Nominal'],
+      [1, 'REF-901', 'CUST-001', 'Andi Wijaya', '  ANDI.WIJAYA@MAIL.COM ', 1500000],
+      [2, 'REF-902', 'CUST-002', 'Budi Santoso', 'budi.s@mail.com', 900000],
+      [3, 'REF-903', 'CUST-003', 'Citra Lestari', 'citra@mail.com', 2100000],
+      [4, 'REF-904', 'CUST-006', 'Fajar Nugroho', 'fajar@mail.com', 675000]
     ];
 
     const wb1 = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb1, XLSX.utils.aoa_to_sheet(data1), 'Sheet1');
-    handleWorkbook(1, wb1, 'Contoh-Audit-File1.xlsx');
+    XLSX.utils.book_append_sheet(wb1, XLSX.utils.aoa_to_sheet(data1), 'Data Utama');
+    handleWorkbook(1, wb1, 'Contoh-Data-Utama.xlsx');
 
     const wb2 = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb2, XLSX.utils.aoa_to_sheet(data2), 'Sheet1');
-    handleWorkbook(2, wb2, 'Contoh-Audit-File2.xlsx');
+    XLSX.utils.book_append_sheet(wb2, XLSX.utils.aoa_to_sheet(data2), 'Data Acuan');
+    handleWorkbook(2, wb2, 'Contoh-Data-Acuan.xlsx');
+
+    // Pre-select Nominal comparison on sample to demonstrate value diff
+    state.files[1].valCol = 'Nominal';
+    state.files[2].valCol = 'Nominal';
+    el('valCol1').value = 'Nominal';
+    el('valCol2').value = 'Nominal';
 
     compareFiles();
   }
 
   function resetAll() {
     [1, 2].forEach(slot => {
-      state.files[slot] = { name: '', workbook: null, sheetName: '', headerRow: 1, headers: [], rows: [], keyCol: '' };
-      el(`fileInput${slot}`).value = '';
-      el(`dropLabel${slot}`).textContent = 'Klik atau tarik file Excel/CSV ke sini';
-      el(`file${slot}Badge`).textContent = 'Belum ada file';
-      el(`file${slot}Badge`).className = 'text-xs text-slate-400';
-      el(`config${slot}`).classList.add('hidden');
+      state.files[slot] = createEmptyFileState();
+      syncSlotUI(slot);
     });
     state.compared = false;
     state.searchQuery = '';
+    state.onlyValueDiff = false;
     state.page = 1;
     el('searchInput').value = '';
+    el('onlyValueDiff').checked = false;
     el('resultsSection').classList.add('hidden');
     el('emptyState').classList.remove('hidden');
-    el('btnReset').classList.add('hidden');
-    updateCompareButton();
+    syncActionButtons();
   }
 
-  // Bind Drop Zones & Inputs
+  // Bind Drop Zones & Inputs per slot
   [1, 2].forEach(slot => {
     const dz = el(`dropZone${slot}`);
     const inp = el(`fileInput${slot}`);
@@ -513,8 +651,7 @@
       state.files[slot].sheetName = e.target.value;
       const ws = state.files[slot].workbook.Sheets[e.target.value];
       const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
-      state.files[slot].headerRow = detectHeaderRow(aoa);
-      el(`headerRow${slot}`).value = state.files[slot].headerRow;
+      state.files[slot].headerRow = Core.detectHeaderRow(aoa);
       parseSheet(slot);
     });
 
@@ -527,15 +664,47 @@
 
     el(`keyCol${slot}`).addEventListener('change', (e) => {
       state.files[slot].keyCol = e.target.value;
-      updateCompareButton();
+      if (state.files[slot].keyCol2 === e.target.value) {
+        state.files[slot].keyCol2 = '';
+        el(`keyCol2_${slot}`).value = '';
+      }
+      renderPreview(slot);
+      syncActionButtons();
+    });
+
+    el(`keyCol2_${slot}`).addEventListener('change', (e) => {
+      if (e.target.value && e.target.value === state.files[slot].keyCol) {
+        showToast('Kolom Kunci 2 harus berbeda dari Kolom Kunci 1.', 'warn');
+        e.target.value = '';
+        state.files[slot].keyCol2 = '';
+      } else {
+        state.files[slot].keyCol2 = e.target.value;
+      }
+      renderPreview(slot);
+    });
+
+    el(`valCol${slot}`).addEventListener('change', (e) => {
+      state.files[slot].valCol = e.target.value;
+    });
+
+    el(`btnPreview${slot}`).addEventListener('click', () => {
+      state.files[slot].showPreview = !state.files[slot].showPreview;
+      renderPreview(slot);
     });
   });
 
   el('btnCompare').addEventListener('click', compareFiles);
+  el('btnSwapFiles').addEventListener('click', swapFiles);
   el('btnLoadSample').addEventListener('click', loadSampleData);
   el('btnReset').addEventListener('click', resetAll);
   el('btnExportXlsx').addEventListener('click', exportXlsx);
   el('btnExportCsv').addEventListener('click', exportCsv);
+
+  el('onlyValueDiff').addEventListener('change', (e) => {
+    state.onlyValueDiff = e.target.checked;
+    state.page = 1;
+    renderTable();
+  });
 
   el('searchInput').addEventListener('input', (e) => {
     state.searchQuery = e.target.value;

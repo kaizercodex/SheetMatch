@@ -14,7 +14,8 @@ SheetMatch/
     ├── css/
     │   └── styles.css  # Gaya tambahan di luar Tailwind CSS
     └── js/
-        └── app.js      # Logika pembacaan file, pencocokan, tabel, dan ekspor
+        ├── matcher.js  # Logika inti pencocokan, normalisasi, deteksi header, & lebar kolom
+        └── app.js      # Pengelolaan state, UI, preview, tabel, & ekspor
 ```
 
 ## Cara Menjalankan
@@ -27,8 +28,10 @@ SheetMatch/
 
 ## Fitur Utama
 
-- Unggah dua file via klik atau drag-and-drop (`.xlsx`, `.xls`, `.csv`, `.ods`).
-- Deteksi otomatis baris header serta pilihan sheet dan kolom kunci per file.
-- Mode pencocokan **Persis** atau **Mengandung kata (Parsial)** dengan opsi abaikan huruf besar/kecil dan spasi berlebih.
-- Ringkasan KPI, tab hasil (*Persamaan*, *Hanya File 1*, *Hanya File 2*), pencarian tabel, dan paginasi.
-- Ekspor hasil ke format Excel (`.xlsx`) dan CSV (`.csv`).
+- Unggah dua file via klik atau drag-and-drop (`.xlsx`, `.xls`, `.csv`, `.ods`), serta tombol **Tukar 1 ↔ 2**.
+- Deteksi otomatis baris header universal, preview 5 baris awal, pilihan sheet, dan dukungan **kunci gabungan hingga 2 kolom**.
+- Mode pencocokan **Persis** atau **Mengandung kata (Parsial)** dengan opsi normalisasi: abaikan huruf besar/kecil, spasi berlebih, tanda baca/simbol, dan nol di depan angka.
+- Penggabungan kolom File 2 berdampingan pada tab *Persamaan* (*VLOOKUP-style*) dan **deteksi duplikat kunci**.
+- Pembanding kolom nilai opsional (mendeteksi nilai `Sama` / `Berbeda` dan menghitung selisih numerik).
+- Ringkasan KPI, tab hasil (*Persamaan*, *Hanya File 1*, *Hanya File 2*), pencarian tabel, filter cepat nilai berbeda, dan paginasi.
+- Ekspor hasil ke Excel (`.xlsx`) lengkap dengan sheet `Ringkasan` dan lebar kolom otomatis, serta ekspor CSV (`.csv`).
