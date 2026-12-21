@@ -875,8 +875,13 @@
   el('btnExportCsv').addEventListener('click', exportCsv);
 
   // Column Picker events
-  el('btnColumnPicker').addEventListener('click', () => {
+  el('btnColumnPicker').addEventListener('click', (e) => {
+    e.stopPropagation();
     setColPickerOpen(!state.colPickerOpen);
+  });
+
+  el('colPickerMenu').addEventListener('click', (e) => {
+    e.stopPropagation();
   });
 
   el('colSearchInput').addEventListener('input', (e) => {

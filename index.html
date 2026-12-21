@@ -6,7 +6,7 @@
   <title>SheetMatch - Pencocok Data Excel</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-  <link rel="stylesheet" href="./src/css/styles.css" />
+  <link rel="stylesheet" href="./src/css/styles.css?v=20261221" />
 </head>
 <body class="bg-slate-50 text-slate-800 min-h-screen">
   <!-- Toast container -->
@@ -277,12 +277,12 @@
 
             <!-- Column Picker -->
             <div id="colPickerWrap" class="relative">
-              <button id="btnColumnPicker" type="button" aria-haspopup="true" aria-expanded="false" class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100 transition">
-                <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
+              <button id="btnColumnPicker" type="button" aria-haspopup="true" aria-expanded="false" class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100 cursor-pointer transition">
+                <svg class="w-4 h-4 text-slate-500 pointer-events-none" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M9 4.5v15m6-15v15m-10.5 0h15A1.5 1.5 0 0021 18V6a1.5 1.5 0 00-1.5-1.5h-15A1.5 1.5 0 003 6v12a1.5 1.5 0 001.5 1.5z" />
                 </svg>
-                <span>Kolom</span>
-                <span id="colCountBadge" class="inline-flex items-center rounded-md bg-slate-100 px-1.5 py-0.5 text-xs font-semibold text-slate-700">0/0</span>
+                <span class="pointer-events-none">Kolom</span>
+                <span id="colCountBadge" class="inline-flex items-center rounded-md bg-slate-100 px-1.5 py-0.5 text-xs font-semibold text-slate-700 pointer-events-none">0/0</span>
               </button>
 
               <div id="colPickerMenu" role="dialog" aria-label="Pilih kolom yang ditampilkan" class="hidden absolute left-0 sm:left-auto sm:right-0 mt-2 w-72 sm:w-80 rounded-xl border border-slate-200 bg-white p-3 shadow-xl z-30">
@@ -352,7 +352,7 @@
     </footer>
   </div>
 
-  <script src="./src/js/matcher.js"></script>
-  <script src="./src/js/app.js"></script>
+  <script src="./src/js/matcher.js?v=20261221"></script>
+  <script src="./src/js/app.js?v=20261221"></script>
 </body>
 </html>
