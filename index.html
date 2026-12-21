@@ -6,7 +6,7 @@
   <title>SheetMatch - Pencocok Data Excel</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-  <link rel="stylesheet" href="./src/css/styles.css?v=20261221" />
+  <link rel="stylesheet" href="./src/css/styles.css?v=20261221b" />
 </head>
 <body class="bg-slate-50 text-slate-800 min-h-screen">
   <!-- Toast container -->
@@ -300,6 +300,11 @@
                 <input id="colSearchInput" type="text" placeholder="Cari nama kolom..." class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs mb-2 focus:border-blue-500 focus:outline-none" />
 
                 <div id="colPickerList" class="max-h-64 overflow-y-auto table-scroll space-y-2 pr-1"></div>
+
+                <div class="pt-2 mt-2 border-t border-slate-100 flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                  <span>Tip: klik header tabel untuk edit nama kolom.</span>
+                  <button id="btnColResetNames" type="button" class="hidden shrink-0 font-medium text-blue-700 hover:underline cursor-pointer">Reset Nama</button>
+                </div>
               </div>
             </div>
 
@@ -352,7 +357,7 @@
     </footer>
   </div>
 
-  <script src="./src/js/matcher.js?v=20261221"></script>
-  <script src="./src/js/app.js?v=20261221"></script>
+  <script src="./src/js/matcher.js?v=20261221b"></script>
+  <script src="./src/js/app.js?v=20261221b"></script>
 </body>
 </html>

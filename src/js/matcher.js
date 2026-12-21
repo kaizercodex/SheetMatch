@@ -411,6 +411,52 @@
     return new Set(kept);
   }
 
+  /**
+   * Normalize a user-supplied column alias (trimmed string).
+   */
+  function normalizeColumnAlias(rawValue) {
+    return String(rawValue ?? '').trim();
+  }
+
+  /**
+   * Keep only aliases whose underlying headers still exist in the latest header list.
+   */
+  function reconcileColumnAliases(allHeaders, prevAliases) {
+    if (!prevAliases || typeof prevAliases !== 'object') return {};
+    const valid = new Set(Array.isArray(allHeaders) ? allHeaders : []);
+    const next = {};
+    Object.keys(prevAliases).forEach(key => {
+      if (!valid.has(key)) return;
+      const val = normalizeColumnAlias(prevAliases[key]);
+      if (val) next[key] = val;
+    });
+    return next;
+  }
+
+  /**
+   * Validate a proposed custom column display name for uniqueness within a tab.
+   */
+  function validateColumnAlias({ targetHeader, nextName, allHeaders = [], aliases = {}, defaultLabelFn }) {
+    const getDefault = typeof defaultLabelFn === 'function' ? defaultLabelFn : (h => h);
+    const cleaned = normalizeColumnAlias(nextName);
+    const defaultLabel = String(getDefault(targetHeader) ?? '');
+
+    if (!cleaned || cleaned === defaultLabel) {
+      return { ok: true, value: defaultLabel, reset: true };
+    }
+
+    const lowered = cleaned.toLowerCase();
+    for (const h of allHeaders) {
+      if (h === targetHeader) continue;
+      const currentLabel = String((aliases && aliases[h]) || getDefault(h) || '');
+      if (currentLabel.trim().toLowerCase() === lowered) {
+        return { ok: false, reason: 'duplicate', conflictHeader: h, conflictLabel: currentLabel };
+      }
+    }
+
+    return { ok: true, value: cleaned, reset: false };
+  }
+
   return {
     normalizeValue,
     buildKeyParts,
@@ -422,6 +468,9 @@
     compareDatasets,
     computeColumnWidths,
     resolveVisibleHeaders,
-    reconcileSelectedColumns
+    reconcileSelectedColumns,
+    normalizeColumnAlias,
+    reconcileColumnAliases,
+    validateColumnAlias
   };
 }));

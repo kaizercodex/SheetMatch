@@ -53,9 +53,17 @@
       only1: null,
       only2: null
     },
+    columnAliases: {
+      matched: {},
+      only1: {},
+      only2: {}
+    },
+    editingHeader: null,
     colPickerOpen: false,
     colSearchQuery: ''
   };
+
+  let pendingRenameCol = null;
 
   const el = (id) => document.getElementById(id);
 
@@ -331,11 +339,18 @@
     el('onlyValueDiff').checked = false;
 
     ['matched', 'only1', 'only2'].forEach(tab => {
+      const headers = getAllHeadersForTab(tab);
       state.visibleColumns[tab] = Core.reconcileSelectedColumns(
-        getAllHeadersForTab(tab),
+        headers,
         state.visibleColumns[tab]
       );
+      state.columnAliases[tab] = Core.reconcileColumnAliases(
+        headers,
+        state.columnAliases[tab]
+      );
     });
+    state.editingHeader = null;
+    pendingRenameCol = null;
     setColPickerOpen(false);
 
     const { summary } = result;
@@ -393,10 +408,20 @@
 
   function resetVisibleColumns() {
     state.visibleColumns = { matched: null, only1: null, only2: null };
+    state.columnAliases = { matched: {}, only1: {}, only2: {} };
+    state.editingHeader = null;
+    pendingRenameCol = null;
     state.colSearchQuery = '';
     const colSearch = el('colSearchInput');
     if (colSearch) colSearch.value = '';
     setColPickerOpen(false);
+  }
+
+  function syncResetNamesButton() {
+    const btn = el('btnColResetNames');
+    if (!btn) return;
+    const hasCustom = Object.keys(state.columnAliases[state.activeTab] || {}).length > 0;
+    btn.classList.toggle('hidden', !hasCustom);
   }
 
   function updateColumnPickerBadge() {
@@ -415,6 +440,7 @@
     } else {
       badge.className = 'inline-flex items-center rounded-md bg-slate-100 px-1.5 py-0.5 text-xs font-semibold text-slate-700';
     }
+    syncResetNamesButton();
   }
 
   function getGroupedHeadersForTab(tab = state.activeTab) {
@@ -468,9 +494,16 @@
 
       const itemsHtml = filtered.map(h => {
         const checked = selectedSet.has(h) ? 'checked' : '';
+        const displayLabel = headerDisplay(h, tab);
+        const defaultLabel = getDefaultHeaderLabel(h);
+        const isRenamed = Boolean(state.columnAliases[tab] && state.columnAliases[tab][h]);
+        const titleText = isRenamed ? `Nama asli: ${defaultLabel}` : displayLabel;
+        const labelHtml = isRenamed
+          ? `<span class="truncate text-blue-700 font-medium" title="${escapeHtml(titleText)}">${escapeHtml(displayLabel)}</span>`
+          : `<span class="truncate" title="${escapeHtml(titleText)}">${escapeHtml(displayLabel)}</span>`;
         return `<label class="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-slate-50 cursor-pointer select-none text-xs text-slate-700">
           <input type="checkbox" data-col="${escapeHtml(h)}" ${checked} class="w-3.5 h-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500 shrink-0" />
-          <span class="truncate" title="${escapeHtml(headerDisplay(h))}">${escapeHtml(headerDisplay(h))}</span>
+          ${labelHtml}
         </label>`;
       }).join('');
 
@@ -504,7 +537,7 @@
     return { headers, rows: filtered };
   }
 
-  function headerDisplay(h) {
+  function getDefaultHeaderLabel(h) {
     const labels = {
       _Status: 'Status',
       _CocokDengan: 'Cocok Dengan (File 2)',
@@ -513,6 +546,14 @@
       _SelisihNilai: 'Selisih (F1 - F2)'
     };
     return labels[h] || h;
+  }
+
+  function headerDisplay(h, tab = state.activeTab) {
+    const aliases = state.columnAliases && state.columnAliases[tab];
+    if (aliases && aliases[h]) {
+      return aliases[h];
+    }
+    return getDefaultHeaderLabel(h);
   }
 
   function renderTable(options = {}) {
@@ -554,7 +595,97 @@
       return;
     }
 
-    thead.innerHTML = `<tr>${headers.map(h => `<th class="px-3 py-2.5 font-semibold whitespace-nowrap border-b border-slate-200">${escapeHtml(headerDisplay(h))}</th>`).join('')}</tr>`;
+    const tabAliases = state.columnAliases[state.activeTab] || {};
+    thead.innerHTML = `<tr>${headers.map(h => {
+      const currentLabel = headerDisplay(h, state.activeTab);
+      const defaultLabel = getDefaultHeaderLabel(h);
+      if (state.editingHeader === h) {
+        return `<th class="px-2 py-1.5 font-semibold whitespace-nowrap border-b border-slate-200 bg-blue-50/70">
+          <input type="text" data-rename-input="${escapeHtml(h)}" value="${escapeHtml(currentLabel)}" maxlength="80" aria-label="Ubah nama kolom ${escapeHtml(defaultLabel)}" class="normal-case tracking-normal font-medium text-slate-900 bg-white border border-blue-400 rounded-md px-2 py-1 text-xs min-w-[140px] w-full focus:outline-none focus:ring-2 focus:ring-blue-500/30" />
+        </th>`;
+      }
+      const isRenamed = Boolean(tabAliases[h]);
+      const titleText = isRenamed
+        ? `Nama asli: ${defaultLabel} · Klik untuk ubah nama kolom`
+        : 'Klik untuk ubah nama kolom';
+      const labelColor = isRenamed ? 'text-blue-700' : '';
+      const dot = isRenamed ? '<span class="w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0" aria-hidden="true"></span>' : '';
+      return `<th data-rename-col="${escapeHtml(h)}" title="${escapeHtml(titleText)}" class="group px-3 py-2.5 font-semibold whitespace-nowrap border-b border-slate-200 cursor-pointer hover:bg-slate-200/70 transition select-none">
+        <div class="inline-flex items-center gap-1.5 ${labelColor}">
+          ${dot}
+          <span>${escapeHtml(currentLabel)}</span>
+          <svg class="w-3 h-3 text-slate-400 opacity-50 group-hover:opacity-100 group-hover:text-blue-600 transition shrink-0 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M16.862 4.487a2.1 2.1 0 112.97 2.97L7.5 19.79 3 21l1.21-4.5L16.862 4.487z" />
+          </svg>
+        </div>
+      </th>`;
+    }).join('')}</tr>`;
+
+    const renameInput = thead.querySelector ? thead.querySelector('input[data-rename-input]') : null;
+    if (renameInput) {
+      let handled = false;
+      let cancelled = false;
+
+      const commitRename = () => {
+        if (handled || cancelled) return;
+        handled = true;
+        const colKey = renameInput.dataset.renameInput;
+        const tab = state.activeTab;
+        const allHeaders = getAllHeadersForTab(tab);
+        const check = Core.validateColumnAlias({
+          targetHeader: colKey,
+          nextName: renameInput.value,
+          allHeaders,
+          aliases: state.columnAliases[tab],
+          defaultLabelFn: getDefaultHeaderLabel
+        });
+
+        if (!check.ok) {
+          showToast(`Nama kolom "${renameInput.value.trim()}" sudah digunakan oleh kolom "${check.conflictLabel}".`, 'warn');
+          handled = false;
+          pendingRenameCol = null;
+          setTimeout(() => {
+            if (state.editingHeader === colKey && renameInput.focus) {
+              renameInput.focus();
+              if (renameInput.select) renameInput.select();
+            }
+          }, 0);
+          return;
+        }
+
+        if (check.reset) {
+          delete state.columnAliases[tab][colKey];
+        } else {
+          state.columnAliases[tab][colKey] = check.value;
+        }
+
+        const nextCol = pendingRenameCol;
+        pendingRenameCol = null;
+        state.editingHeader = nextCol && nextCol !== colKey ? nextCol : null;
+        renderTable();
+      };
+
+      renameInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          commitRename();
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          cancelled = true;
+          pendingRenameCol = null;
+          state.editingHeader = null;
+          renderTable();
+        }
+      });
+
+      renameInput.addEventListener('blur', () => {
+        commitRename();
+      });
+
+      if (renameInput.focus) renameInput.focus();
+      if (renameInput.select) renameInput.select();
+    }
 
     const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
     if (state.page > totalPages) state.page = totalPages;
@@ -606,21 +737,22 @@
     el('btnNextPage').disabled = state.page >= totalPages;
   }
 
-  function rowsToExportFormat(rows, headers) {
+  function rowsToExportFormat(rows, headers, tab = state.activeTab) {
     return rows.map(r => {
       const obj = {};
       for (const h of headers) {
-        obj[headerDisplay(h)] = r[h] ?? '';
+        obj[headerDisplay(h, tab)] = r[h] ?? '';
       }
       return obj;
     });
   }
 
-  function appendSheetWithWidths(wb, sheetName, rows, headers) {
-    const formatted = rowsToExportFormat(rows, headers);
+  function appendSheetWithWidths(wb, sheetName, rows, headers, tab = state.activeTab) {
+    const labelFn = (h) => headerDisplay(h, tab);
+    const formatted = rowsToExportFormat(rows, headers, tab);
     const ws = XLSX.utils.json_to_sheet(formatted);
     if (headers.length > 0) {
-      ws['!cols'] = Core.computeColumnWidths(rows, headers, headerDisplay);
+      ws['!cols'] = Core.computeColumnWidths(rows, headers, labelFn);
     }
     XLSX.utils.book_append_sheet(wb, ws, sheetName);
   }
@@ -676,14 +808,26 @@
       );
     }
 
+    [
+      { tab: 'matched', label: TAB_LABELS.matched },
+      { tab: 'only1', label: TAB_LABELS.only1 },
+      { tab: 'only2', label: TAB_LABELS.only2 }
+    ].forEach(({ tab, label }) => {
+      const entries = Object.entries(state.columnAliases[tab] || {});
+      if (entries.length > 0) {
+        const detail = entries.map(([orig, alias]) => `${getDefaultHeaderLabel(orig)} → ${alias}`).join('; ');
+        summaryRows.push({ Keterangan: `Nama Kolom Kustom (${label})`, Nilai: detail });
+      }
+    });
+
     const summaryHeaders = ['Keterangan', 'Nilai'];
     const wsSummary = XLSX.utils.json_to_sheet(summaryRows);
     wsSummary['!cols'] = Core.computeColumnWidths(summaryRows, summaryHeaders);
     XLSX.utils.book_append_sheet(wb, wsSummary, 'Ringkasan');
 
-    appendSheetWithWidths(wb, 'Persamaan', matched, colsMatched);
-    appendSheetWithWidths(wb, 'Hanya di File 1', only1, colsOnly1);
-    appendSheetWithWidths(wb, 'Hanya di File 2', only2, colsOnly2);
+    appendSheetWithWidths(wb, 'Persamaan', matched, colsMatched, 'matched');
+    appendSheetWithWidths(wb, 'Hanya di File 1', only1, colsOnly1, 'only1');
+    appendSheetWithWidths(wb, 'Hanya di File 2', only2, colsOnly2, 'only2');
 
     XLSX.writeFile(wb, 'hasil_pencocokan_excel.xlsx');
     showToast('File hasil_pencocokan_excel.xlsx berhasil diunduh.', 'success');
@@ -897,8 +1041,33 @@
 
   el('btnColClearAll').addEventListener('click', () => {
     state.visibleColumns[state.activeTab] = new Set();
+    state.editingHeader = null;
     renderColumnPickerList();
     renderTable({ skipColPickerList: true });
+  });
+
+  el('btnColResetNames').addEventListener('click', () => {
+    state.columnAliases[state.activeTab] = {};
+    state.editingHeader = null;
+    renderColumnPickerList();
+    renderTable({ skipColPickerList: true });
+    showToast(`Nama kolom pada tab ${TAB_LABELS[state.activeTab]} dikembalikan ke asli.`, 'info');
+  });
+
+  el('resultThead').addEventListener('mousedown', (e) => {
+    if (!state.editingHeader) return;
+    const th = e.target && e.target.closest ? e.target.closest('th[data-rename-col]') : null;
+    pendingRenameCol = th ? th.dataset.renameCol : null;
+  });
+
+  el('resultThead').addEventListener('click', (e) => {
+    const th = e.target && e.target.closest ? e.target.closest('th[data-rename-col]') : null;
+    if (!th) return;
+    const colKey = th.dataset.renameCol;
+    if (state.editingHeader === colKey) return;
+    state.editingHeader = colKey;
+    pendingRenameCol = null;
+    renderTable();
   });
 
   el('btnColSelectKeys').addEventListener('click', () => {
@@ -946,6 +1115,9 @@
     }
 
     state.visibleColumns[tab] = nextSet.size === allHeaders.length ? null : nextSet;
+    if (state.editingHeader && !nextSet.has(state.editingHeader)) {
+      state.editingHeader = null;
+    }
     renderTable({ skipColPickerList: true });
   });
 
@@ -995,6 +1167,8 @@
     btn.addEventListener('click', () => {
       state.activeTab = btn.dataset.tab;
       state.page = 1;
+      state.editingHeader = null;
+      pendingRenameCol = null;
       state.colSearchQuery = '';
       const colSearch = el('colSearchInput');
       if (colSearch) colSearch.value = '';
