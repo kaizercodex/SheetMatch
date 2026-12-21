@@ -381,6 +381,36 @@
     });
   }
 
+  /**
+   * Return visible headers in canonical order based on a Set/array selection.
+   * Passing null or undefined means all headers are visible.
+   */
+  function resolveVisibleHeaders(allHeaders, selectedSet) {
+    const list = Array.isArray(allHeaders) ? allHeaders : [];
+    if (selectedSet === null || selectedSet === undefined) {
+      return list.slice();
+    }
+    const allowed = selectedSet instanceof Set ? selectedSet : new Set(selectedSet);
+    return list.filter(h => allowed.has(h));
+  }
+
+  /**
+   * Reconcile a customized column selection against a fresh header list.
+   * Returns null when no custom selection exists or no previous columns remain.
+   */
+  function reconcileSelectedColumns(allHeaders, prevSelectedSet) {
+    if (prevSelectedSet === null || prevSelectedSet === undefined) {
+      return null;
+    }
+    const list = Array.isArray(allHeaders) ? allHeaders : [];
+    const allowed = prevSelectedSet instanceof Set ? prevSelectedSet : new Set(prevSelectedSet);
+    const kept = list.filter(h => allowed.has(h));
+    if (kept.length === 0) {
+      return null;
+    }
+    return new Set(kept);
+  }
+
   return {
     normalizeValue,
     buildKeyParts,
@@ -390,6 +420,8 @@
     parseNumeric,
     buildPrefixedHeaders,
     compareDatasets,
-    computeColumnWidths
+    computeColumnWidths,
+    resolveVisibleHeaders,
+    reconcileSelectedColumns
   };
 }));

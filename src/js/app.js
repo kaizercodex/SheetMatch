@@ -3,6 +3,18 @@
 
   const Core = window.SheetMatchCore;
   const PAGE_SIZE = 100;
+  const TAB_LABELS = {
+    matched: 'Persamaan',
+    only1: 'Hanya File 1',
+    only2: 'Hanya File 2'
+  };
+  const SYSTEM_HEADERS = new Set([
+    '_Status',
+    '_CocokDengan',
+    '_Duplikat',
+    '_StatusNilai',
+    '_SelisihNilai'
+  ]);
 
   const createEmptyFileState = () => ({
     name: '',
@@ -35,7 +47,14 @@
     searchQuery: '',
     onlyValueDiff: false,
     page: 1,
-    compared: false
+    compared: false,
+    visibleColumns: {
+      matched: null,
+      only1: null,
+      only2: null
+    },
+    colPickerOpen: false,
+    colSearchQuery: ''
   };
 
   const el = (id) => document.getElementById(id);
@@ -227,6 +246,7 @@
 
     f.headers = headers;
     f.rows = rows;
+    resetVisibleColumns();
     syncSlotUI(slot);
   }
 
@@ -310,6 +330,14 @@
     state.page = 1;
     el('onlyValueDiff').checked = false;
 
+    ['matched', 'only1', 'only2'].forEach(tab => {
+      state.visibleColumns[tab] = Core.reconcileSelectedColumns(
+        getAllHeadersForTab(tab),
+        state.visibleColumns[tab]
+      );
+    });
+    setColPickerOpen(false);
+
     const { summary } = result;
     el('kpiTotal1').textContent = summary.total1;
     el('kpiMatched').textContent = summary.matchedCount;
@@ -340,15 +368,128 @@
     showToast(`Selesai! Ditemukan ${summary.matchedCount} data yang sama.`, 'success');
   }
 
+  function getAllHeadersForTab(tab = state.activeTab) {
+    if (tab === 'only2') return state.results.headersOnly2 || [];
+    if (tab === 'only1') return state.results.headersOnly1 || [];
+    return state.results.headersMatched || [];
+  }
+
+  function getVisibleHeadersForTab(tab = state.activeTab) {
+    return Core.resolveVisibleHeaders(getAllHeadersForTab(tab), state.visibleColumns[tab]);
+  }
+
+  function setColPickerOpen(isOpen) {
+    state.colPickerOpen = Boolean(isOpen);
+    const menu = el('colPickerMenu');
+    const btn = el('btnColumnPicker');
+    if (menu) menu.classList.toggle('hidden', !state.colPickerOpen);
+    if (btn) btn.setAttribute('aria-expanded', String(state.colPickerOpen));
+    if (state.colPickerOpen) {
+      renderColumnPickerList();
+      const input = el('colSearchInput');
+      if (input) input.focus();
+    }
+  }
+
+  function resetVisibleColumns() {
+    state.visibleColumns = { matched: null, only1: null, only2: null };
+    state.colSearchQuery = '';
+    const colSearch = el('colSearchInput');
+    if (colSearch) colSearch.value = '';
+    setColPickerOpen(false);
+  }
+
+  function updateColumnPickerBadge() {
+    const allHeaders = getAllHeadersForTab(state.activeTab);
+    const visibleHeaders = getVisibleHeadersForTab(state.activeTab);
+    const badge = el('colCountBadge');
+    if (!badge) return;
+
+    badge.textContent = `${visibleHeaders.length}/${allHeaders.length}`;
+    if (allHeaders.length === 0) {
+      badge.className = 'inline-flex items-center rounded-md bg-slate-100 px-1.5 py-0.5 text-xs font-semibold text-slate-500';
+    } else if (visibleHeaders.length === 0) {
+      badge.className = 'inline-flex items-center rounded-md bg-rose-100 px-1.5 py-0.5 text-xs font-semibold text-rose-800';
+    } else if (visibleHeaders.length < allHeaders.length) {
+      badge.className = 'inline-flex items-center rounded-md bg-blue-100 px-1.5 py-0.5 text-xs font-semibold text-blue-800';
+    } else {
+      badge.className = 'inline-flex items-center rounded-md bg-slate-100 px-1.5 py-0.5 text-xs font-semibold text-slate-700';
+    }
+  }
+
+  function getGroupedHeadersForTab(tab = state.activeTab) {
+    const allHeaders = getAllHeadersForTab(tab);
+    const f1Set = new Set(state.files[1].headers || []);
+    const sysCols = [];
+    const primaryCols = [];
+    const secondaryCols = [];
+
+    allHeaders.forEach(h => {
+      if (SYSTEM_HEADERS.has(h)) {
+        sysCols.push(h);
+      } else if (tab === 'matched' && !f1Set.has(h)) {
+        secondaryCols.push(h);
+      } else {
+        primaryCols.push(h);
+      }
+    });
+
+    const groups = [];
+    if (sysCols.length > 0) groups.push({ title: 'Kolom Sistem', headers: sysCols });
+    if (primaryCols.length > 0) {
+      groups.push({
+        title: tab === 'only2' ? 'Kolom File 2' : 'Kolom File 1',
+        headers: primaryCols
+      });
+    }
+    if (secondaryCols.length > 0) groups.push({ title: 'Kolom File 2', headers: secondaryCols });
+    return groups;
+  }
+
+  function renderColumnPickerList() {
+    const listEl = el('colPickerList');
+    if (!listEl) return;
+
+    const tab = state.activeTab;
+    const allHeaders = getAllHeadersForTab(tab);
+    const selectedSet = state.visibleColumns[tab] === null
+      ? new Set(allHeaders)
+      : state.visibleColumns[tab];
+    const q = state.colSearchQuery.trim().toLowerCase();
+
+    const groups = getGroupedHeadersForTab(tab);
+    const htmlParts = [];
+
+    groups.forEach(group => {
+      const filtered = q
+        ? group.headers.filter(h => headerDisplay(h).toLowerCase().includes(q) || h.toLowerCase().includes(q))
+        : group.headers;
+      if (filtered.length === 0) return;
+
+      const itemsHtml = filtered.map(h => {
+        const checked = selectedSet.has(h) ? 'checked' : '';
+        return `<label class="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-slate-50 cursor-pointer select-none text-xs text-slate-700">
+          <input type="checkbox" data-col="${escapeHtml(h)}" ${checked} class="w-3.5 h-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500 shrink-0" />
+          <span class="truncate" title="${escapeHtml(headerDisplay(h))}">${escapeHtml(headerDisplay(h))}</span>
+        </label>`;
+      }).join('');
+
+      htmlParts.push(`<div>
+        <div class="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">${escapeHtml(group.title)}</div>
+        <div class="space-y-0.5">${itemsHtml}</div>
+      </div>`);
+    });
+
+    listEl.innerHTML = htmlParts.length > 0
+      ? htmlParts.join('')
+      : '<div class="py-4 text-center text-xs text-slate-400">Tidak ada kolom yang cocok.</div>';
+  }
+
   function getActiveDataset() {
     const tab = state.activeTab;
     const { summary } = state.results;
     let rows = state.results[tab] || [];
-    let headers = tab === 'only2'
-      ? state.results.headersOnly2
-      : tab === 'only1'
-        ? state.results.headersOnly1
-        : state.results.headersMatched;
+    const headers = getVisibleHeadersForTab(tab);
 
     if (tab === 'matched' && summary && summary.compareValues && state.onlyValueDiff) {
       rows = rows.filter(r => r._StatusNilai === 'Berbeda');
@@ -374,7 +515,8 @@
     return labels[h] || h;
   }
 
-  function renderTable() {
+  function renderTable(options = {}) {
+    const { skipColPickerList = false } = options;
     const { summary } = state.results;
     const showDiffFilter = Boolean(state.activeTab === 'matched' && summary && summary.compareValues);
     el('onlyDiffWrap').classList.toggle('hidden', !showDiffFilter);
@@ -393,13 +535,22 @@
       }
     });
 
+    updateColumnPickerBadge();
+    if (state.colPickerOpen && !skipColPickerList) {
+      renderColumnPickerList();
+    }
+
     const { headers, rows } = getActiveDataset();
     const thead = el('resultThead');
     const tbody = el('resultTbody');
 
     if (headers.length === 0) {
       thead.innerHTML = '';
-      tbody.innerHTML = '<tr><td class="p-6 text-center text-slate-400">Tidak ada kolom untuk ditampilkan.</td></tr>';
+      tbody.innerHTML = '<tr><td class="p-8 text-center text-slate-400">Tidak ada kolom yang dipilih. Klik tombol <strong>Kolom</strong> untuk menampilkan kolom.</td></tr>';
+      el('pageInfo').textContent = 'Menampilkan 0 baris';
+      el('pageNum').textContent = '1 / 1';
+      el('btnPrevPage').disabled = true;
+      el('btnNextPage').disabled = true;
       return;
     }
 
@@ -483,6 +634,20 @@
 
     const wb = XLSX.utils.book_new();
     const { matched, only1, only2, headersMatched, headersOnly1, headersOnly2, summary } = state.results;
+    const colsMatched = getVisibleHeadersForTab('matched');
+    const colsOnly1 = getVisibleHeadersForTab('only1');
+    const colsOnly2 = getVisibleHeadersForTab('only2');
+
+    const emptyTabs = [];
+    if (colsMatched.length === 0) emptyTabs.push(TAB_LABELS.matched);
+    if (colsOnly1.length === 0) emptyTabs.push(TAB_LABELS.only1);
+    if (colsOnly2.length === 0) emptyTabs.push(TAB_LABELS.only2);
+
+    if (emptyTabs.length > 0) {
+      showToast(`Minimal 1 kolom harus dipilih pada tab: ${emptyTabs.join(', ')}.`, 'warn');
+      return;
+    }
+
     const f1 = state.files[1];
     const f2 = state.files[2];
 
@@ -499,7 +664,10 @@
       { Keterangan: 'Hanya di File 1', Nilai: summary.only1Count },
       { Keterangan: 'Hanya di File 2', Nilai: summary.only2Count },
       { Keterangan: 'Kunci Duplikat File 1', Nilai: summary.dupKeys1 },
-      { Keterangan: 'Kunci Duplikat File 2', Nilai: summary.dupKeys2 }
+      { Keterangan: 'Kunci Duplikat File 2', Nilai: summary.dupKeys2 },
+      { Keterangan: 'Kolom Diekspor (Persamaan)', Nilai: `${colsMatched.length} dari ${headersMatched.length} kolom` },
+      { Keterangan: 'Kolom Diekspor (Hanya File 1)', Nilai: `${colsOnly1.length} dari ${headersOnly1.length} kolom` },
+      { Keterangan: 'Kolom Diekspor (Hanya File 2)', Nilai: `${colsOnly2.length} dari ${headersOnly2.length} kolom` }
     ];
     if (summary.compareValues) {
       summaryRows.push(
@@ -513,9 +681,9 @@
     wsSummary['!cols'] = Core.computeColumnWidths(summaryRows, summaryHeaders);
     XLSX.utils.book_append_sheet(wb, wsSummary, 'Ringkasan');
 
-    appendSheetWithWidths(wb, 'Persamaan', matched, headersMatched);
-    appendSheetWithWidths(wb, 'Hanya di File 1', only1, headersOnly1);
-    appendSheetWithWidths(wb, 'Hanya di File 2', only2, headersOnly2);
+    appendSheetWithWidths(wb, 'Persamaan', matched, colsMatched);
+    appendSheetWithWidths(wb, 'Hanya di File 1', only1, colsOnly1);
+    appendSheetWithWidths(wb, 'Hanya di File 2', only2, colsOnly2);
 
     XLSX.writeFile(wb, 'hasil_pencocokan_excel.xlsx');
     showToast('File hasil_pencocokan_excel.xlsx berhasil diunduh.', 'success');
@@ -524,6 +692,10 @@
   function exportCsv() {
     if (!state.compared) return;
     const { headers, rows } = getActiveDataset();
+    if (headers.length === 0) {
+      showToast(`Minimal 1 kolom harus dipilih pada tab ${TAB_LABELS[state.activeTab]} sebelum ekspor CSV.`, 'warn');
+      return;
+    }
     const escCsv = (v) => {
       const s = String(v ?? '');
       if (/[",\n\r]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
@@ -550,6 +722,7 @@
     state.files[1] = state.files[2];
     state.files[2] = temp;
 
+    resetVisibleColumns();
     syncSlotUI(1);
     syncSlotUI(2);
 
@@ -612,6 +785,7 @@
     state.searchQuery = '';
     state.onlyValueDiff = false;
     state.page = 1;
+    resetVisibleColumns();
     el('searchInput').value = '';
     el('onlyValueDiff').checked = false;
     el('resultsSection').classList.add('hidden');
@@ -700,6 +874,90 @@
   el('btnExportXlsx').addEventListener('click', exportXlsx);
   el('btnExportCsv').addEventListener('click', exportCsv);
 
+  // Column Picker events
+  el('btnColumnPicker').addEventListener('click', () => {
+    setColPickerOpen(!state.colPickerOpen);
+  });
+
+  el('colSearchInput').addEventListener('input', (e) => {
+    state.colSearchQuery = e.target.value;
+    renderColumnPickerList();
+  });
+
+  el('btnColSelectAll').addEventListener('click', () => {
+    state.visibleColumns[state.activeTab] = null;
+    renderColumnPickerList();
+    renderTable({ skipColPickerList: true });
+  });
+
+  el('btnColClearAll').addEventListener('click', () => {
+    state.visibleColumns[state.activeTab] = new Set();
+    renderColumnPickerList();
+    renderTable({ skipColPickerList: true });
+  });
+
+  el('btnColSelectKeys').addEventListener('click', () => {
+    const tab = state.activeTab;
+    const allHeaders = getAllHeadersForTab(tab);
+    const f1 = state.files[1];
+    const f2 = state.files[2];
+    const summary = state.results.summary;
+    const targetCols = new Set(['_Status']);
+
+    if (tab === 'only2') {
+      if (f2.keyCol) targetCols.add(f2.keyCol);
+      if (f2.keyCol2) targetCols.add(f2.keyCol2);
+    } else {
+      if (f1.keyCol) targetCols.add(f1.keyCol);
+      if (f1.keyCol2) targetCols.add(f1.keyCol2);
+      if (tab === 'matched' && summary && summary.compareValues) {
+        targetCols.add('_StatusNilai');
+        targetCols.add('_SelisihNilai');
+        if (f1.valCol) targetCols.add(f1.valCol);
+      }
+    }
+
+    const valid = allHeaders.filter(h => targetCols.has(h));
+    state.visibleColumns[tab] = valid.length === allHeaders.length ? null : new Set(valid);
+    renderColumnPickerList();
+    renderTable({ skipColPickerList: true });
+  });
+
+  el('colPickerList').addEventListener('change', (e) => {
+    const target = e.target;
+    if (!target || target.tagName !== 'INPUT' || !target.dataset.col) return;
+
+    const tab = state.activeTab;
+    const allHeaders = getAllHeadersForTab(tab);
+    const colName = target.dataset.col;
+    const nextSet = state.visibleColumns[tab] === null
+      ? new Set(allHeaders)
+      : new Set(state.visibleColumns[tab]);
+
+    if (target.checked) {
+      nextSet.add(colName);
+    } else {
+      nextSet.delete(colName);
+    }
+
+    state.visibleColumns[tab] = nextSet.size === allHeaders.length ? null : nextSet;
+    renderTable({ skipColPickerList: true });
+  });
+
+  document.addEventListener('click', (e) => {
+    if (!state.colPickerOpen) return;
+    const wrap = el('colPickerWrap');
+    if (wrap && !wrap.contains(e.target)) {
+      setColPickerOpen(false);
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && state.colPickerOpen) {
+      setColPickerOpen(false);
+    }
+  });
+
   el('onlyValueDiff').addEventListener('change', (e) => {
     state.onlyValueDiff = e.target.checked;
     state.page = 1;
@@ -732,6 +990,10 @@
     btn.addEventListener('click', () => {
       state.activeTab = btn.dataset.tab;
       state.page = 1;
+      state.colSearchQuery = '';
+      const colSearch = el('colSearchInput');
+      if (colSearch) colSearch.value = '';
+      setColPickerOpen(false);
       renderTable();
     });
   });
