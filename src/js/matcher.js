@@ -457,6 +457,38 @@
     return { ok: true, value: cleaned, reset: false };
   }
 
+  /**
+   * Normalize a CSS hex color string to uppercase #RRGGBB, or '' if invalid.
+   */
+  function normalizeHexColor(value) {
+    if (value === null || value === undefined) return '';
+    const s = String(value).trim();
+    const m = s.match(/^#?([0-9a-fA-F]{6})$/);
+    if (!m) return '';
+    return `#${m[1].toUpperCase()}`;
+  }
+
+  /**
+   * Pick a readable foreground text color (#FFFFFF or #1E293B) for a background hex.
+   */
+  function getContrastTextColor(hexColor) {
+    const hex = normalizeHexColor(hexColor);
+    if (!hex) return '#1E293B';
+    const r = parseInt(hex.slice(1, 3), 16);
+    const g = parseInt(hex.slice(3, 5), 16);
+    const b = parseInt(hex.slice(5, 7), 16);
+    const luminance = (0.299 * r) + (0.587 * g) + (0.114 * b);
+    return luminance < 150 ? '#FFFFFF' : '#1E293B';
+  }
+
+  /**
+   * Convert #RRGGBB hex to RRGGBB string expected by xlsx-js-style.
+   */
+  function toExcelRgb(hexColor) {
+    const hex = normalizeHexColor(hexColor);
+    return hex ? hex.slice(1) : '';
+  }
+
   return {
     normalizeValue,
     buildKeyParts,
@@ -471,6 +503,9 @@
     reconcileSelectedColumns,
     normalizeColumnAlias,
     reconcileColumnAliases,
-    validateColumnAlias
+    validateColumnAlias,
+    normalizeHexColor,
+    getContrastTextColor,
+    toExcelRgb
   };
 }));

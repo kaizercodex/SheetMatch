@@ -60,10 +60,22 @@
     },
     editingHeader: null,
     colPickerOpen: false,
-    colSearchQuery: ''
+    colSearchQuery: '',
+    rowColors: {
+      matched: new WeakMap(),
+      only1: new WeakMap(),
+      only2: new WeakMap()
+    },
+    rowColorCounts: {
+      matched: 0,
+      only1: 0,
+      only2: 0
+    },
+    activeColorRow: null
   };
 
   let pendingRenameCol = null;
+  let renderedPageRows = [];
 
   const el = (id) => document.getElementById(id);
 
@@ -351,6 +363,7 @@
     });
     state.editingHeader = null;
     pendingRenameCol = null;
+    resetRowColors();
     setColPickerOpen(false);
 
     const { summary } = result;
@@ -414,7 +427,103 @@
     state.colSearchQuery = '';
     const colSearch = el('colSearchInput');
     if (colSearch) colSearch.value = '';
+    resetRowColors();
     setColPickerOpen(false);
+  }
+
+  function resetRowColors(tab = null) {
+    closeRowColorPopover();
+    if (tab) {
+      state.rowColors[tab] = new WeakMap();
+      state.rowColorCounts[tab] = 0;
+    } else {
+      state.rowColors = {
+        matched: new WeakMap(),
+        only1: new WeakMap(),
+        only2: new WeakMap()
+      };
+      state.rowColorCounts = {
+        matched: 0,
+        only1: 0,
+        only2: 0
+      };
+    }
+    syncResetColorsButton();
+  }
+
+  function setRowColor(tab, rowObj, rawHex) {
+    if (!rowObj) return;
+    const map = state.rowColors[tab];
+    if (!map) return;
+    const prev = map.get(rowObj) || '';
+    const next = Core.normalizeHexColor(rawHex);
+
+    if (!next) {
+      if (prev) {
+        map.delete(rowObj);
+        state.rowColorCounts[tab] = Math.max(0, state.rowColorCounts[tab] - 1);
+      }
+    } else {
+      if (!prev) {
+        state.rowColorCounts[tab] += 1;
+      }
+      map.set(rowObj, next);
+    }
+    syncResetColorsButton();
+  }
+
+  function syncResetColorsButton() {
+    const btn = el('btnResetRowColors');
+    const badge = el('rowColorCountBadge');
+    const count = state.rowColorCounts[state.activeTab] || 0;
+    if (badge) badge.textContent = String(count);
+    if (btn) btn.classList.toggle('hidden', count === 0);
+  }
+
+  function closeRowColorPopover() {
+    state.activeColorRow = null;
+    const pop = el('rowColorPopover');
+    if (pop) pop.classList.add('hidden');
+  }
+
+  function openRowColorPopover(rowObj, anchorBtn) {
+    const pop = el('rowColorPopover');
+    if (!pop || !rowObj || !anchorBtn) return;
+
+    state.activeColorRow = rowObj;
+    const currentHex = state.rowColors[state.activeTab].get(rowObj) || '';
+    const customInput = el('customRowColorInput');
+    if (customInput) customInput.value = currentHex || '#FEF9C3';
+
+    pop.querySelectorAll('button[data-color]').forEach(btn => {
+      const isSelected = currentHex && btn.dataset.color.toUpperCase() === currentHex.toUpperCase();
+      btn.classList.toggle('ring-2', isSelected);
+      btn.classList.toggle('ring-blue-600', isSelected);
+      btn.classList.toggle('ring-offset-1', isSelected);
+    });
+
+    pop.classList.remove('hidden');
+
+    if (anchorBtn.getBoundingClientRect) {
+      const rect = anchorBtn.getBoundingClientRect();
+      const popW = pop.offsetWidth || 224;
+      const popH = pop.offsetHeight || 156;
+      const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+      const vh = typeof window !== 'undefined' ? window.innerHeight : 720;
+
+      let top = rect.bottom + 6;
+      if (top + popH > vh - 12 && rect.top - popH - 6 >= 12) {
+        top = rect.top - popH - 6;
+      }
+      let left = rect.left;
+      if (left + popW > vw - 12) {
+        left = vw - popW - 12;
+      }
+      if (left < 12) left = 12;
+
+      pop.style.top = `${Math.round(top)}px`;
+      pop.style.left = `${Math.round(left)}px`;
+    }
   }
 
   function syncResetNamesButton() {
@@ -441,6 +550,7 @@
       badge.className = 'inline-flex items-center rounded-md bg-slate-100 px-1.5 py-0.5 text-xs font-semibold text-slate-700';
     }
     syncResetNamesButton();
+    syncResetColorsButton();
   }
 
   function getGroupedHeadersForTab(tab = state.activeTab) {
@@ -586,6 +696,7 @@
     const tbody = el('resultTbody');
 
     if (headers.length === 0) {
+      renderedPageRows = [];
       thead.innerHTML = '';
       tbody.innerHTML = '<tr><td class="p-8 text-center text-slate-400">Tidak ada kolom yang dipilih. Klik tombol <strong>Kolom</strong> untuk menampilkan kolom.</td></tr>';
       el('pageInfo').textContent = 'Menampilkan 0 baris';
@@ -596,7 +707,8 @@
     }
 
     const tabAliases = state.columnAliases[state.activeTab] || {};
-    thead.innerHTML = `<tr>${headers.map(h => {
+    const colorHeaderHtml = '<th class="w-12 px-2 py-2.5 text-center font-semibold whitespace-nowrap border-b border-slate-200 select-none" title="Pilih warna latar tiap baris (tampil di UI & Excel)">Warna</th>';
+    thead.innerHTML = `<tr>${colorHeaderHtml}${headers.map(h => {
       const currentLabel = headerDisplay(h, state.activeTab);
       const defaultLabel = getDefaultHeaderLabel(h);
       if (state.editingHeader === h) {
@@ -691,12 +803,32 @@
     if (state.page > totalPages) state.page = totalPages;
     const start = (state.page - 1) * PAGE_SIZE;
     const pageRows = rows.slice(start, start + PAGE_SIZE);
+    renderedPageRows = pageRows;
 
     if (pageRows.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="${headers.length}" class="p-8 text-center text-slate-400">Tidak ada data yang cocok dengan filter ini.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="${headers.length + 1}" class="p-8 text-center text-slate-400">Tidak ada data yang cocok dengan filter ini.</td></tr>`;
     } else {
       const activeFile = state.activeTab === 'only2' ? state.files[2] : state.files[1];
-      tbody.innerHTML = pageRows.map(r => {
+      const colorMap = state.rowColors[state.activeTab];
+      tbody.innerHTML = pageRows.map((r, rowIdx) => {
+        const bgHex = colorMap ? (colorMap.get(r) || '') : '';
+        const textHex = bgHex ? Core.getContrastTextColor(bgHex) : '';
+        const isDarkBg = textHex === '#FFFFFF';
+        const trAttr = bgHex
+          ? `class="hover:brightness-95 transition" style="background-color:${bgHex};color:${textHex};"`
+          : 'class="hover:bg-slate-50"';
+        const swatchBorder = bgHex
+          ? (isDarkBg ? 'border-white/60' : 'border-slate-400/70')
+          : 'border-dashed border-slate-300 bg-white hover:border-blue-400';
+        const swatchStyle = bgHex ? `style="background-color:${bgHex};"` : '';
+        const swatchInner = bgHex
+          ? ''
+          : '<span class="block w-1.5 h-1.5 rounded-full bg-slate-300 mx-auto pointer-events-none"></span>';
+        const colorCell = `<td class="px-2 py-2 text-center whitespace-nowrap">
+          <button type="button" data-row-color-idx="${rowIdx}" title="${bgHex ? `Warna: ${bgHex} · Klik untuk ubah` : 'Klik untuk beri warna baris'}" class="w-5 h-5 rounded-full border ${swatchBorder} inline-flex items-center justify-center cursor-pointer transition" ${swatchStyle}>${swatchInner}</button>
+        </td>`;
+
+        const textStyle = bgHex ? `style="color:${textHex};"` : '';
         const cells = headers.map(h => {
           const val = r[h] ?? '';
           if (h === '_Status') {
@@ -715,16 +847,19 @@
             const isDup = val && val !== '-';
             return `<td class="px-3 py-2 whitespace-nowrap">${isDup
               ? `<span class="inline-block rounded-full bg-amber-100 text-amber-800 px-2 py-0.5 text-xs font-semibold">${escapeHtml(val)}</span>`
-              : '<span class="text-slate-400">-</span>'}</td>`;
+              : `<span class="${isDarkBg ? 'opacity-70' : 'text-slate-400'}">-</span>`}</td>`;
           }
           if (h === '_SelisihNilai') {
             const isNonZero = typeof val === 'number' && val !== 0;
-            return `<td class="px-3 py-2 whitespace-nowrap ${isNonZero ? 'font-semibold text-rose-700' : 'text-slate-600'}">${escapeHtml(val)}</td>`;
+            const cls = isNonZero && !isDarkBg ? 'font-semibold text-rose-700' : (isNonZero ? 'font-semibold' : (bgHex ? '' : 'text-slate-600'));
+            const st = isNonZero && !isDarkBg ? '' : textStyle;
+            return `<td class="px-3 py-2 whitespace-nowrap ${cls}" ${st}>${escapeHtml(val)}</td>`;
           }
           const isKey = h === activeFile.keyCol || (activeFile.keyCol2 && h === activeFile.keyCol2);
-          return `<td class="px-3 py-2 whitespace-nowrap ${isKey ? 'font-medium text-slate-900' : 'text-slate-600'}">${escapeHtml(val)}</td>`;
+          const cls = bgHex ? (isKey ? 'font-medium' : '') : (isKey ? 'font-medium text-slate-900' : 'text-slate-600');
+          return `<td class="px-3 py-2 whitespace-nowrap ${cls}" ${textStyle}>${escapeHtml(val)}</td>`;
         }).join('');
-        return `<tr class="hover:bg-slate-50">${cells}</tr>`;
+        return `<tr ${trAttr}>${colorCell}${cells}</tr>`;
       }).join('');
     }
 
@@ -735,6 +870,10 @@
     el('pageNum').textContent = `${state.page} / ${totalPages}`;
     el('btnPrevPage').disabled = state.page <= 1;
     el('btnNextPage').disabled = state.page >= totalPages;
+
+    if (state.activeColorRow && !renderedPageRows.includes(state.activeColorRow)) {
+      closeRowColorPopover();
+    }
   }
 
   function rowsToExportFormat(rows, headers, tab = state.activeTab) {
@@ -754,6 +893,26 @@
     if (headers.length > 0) {
       ws['!cols'] = Core.computeColumnWidths(rows, headers, labelFn);
     }
+
+    const colorMap = state.rowColors[tab];
+    if (colorMap && headers.length > 0 && rows.length > 0 && typeof XLSX.utils.encode_cell === 'function') {
+      for (let r = 0; r < rows.length; r++) {
+        const bgHex = colorMap.get(rows[r]);
+        if (!bgHex) continue;
+        const fgRgb = Core.toExcelRgb(bgHex);
+        const fontRgb = Core.toExcelRgb(Core.getContrastTextColor(bgHex));
+        for (let c = 0; c < headers.length; c++) {
+          const addr = XLSX.utils.encode_cell({ r: r + 1, c });
+          if (!ws[addr]) ws[addr] = { t: 's', v: '' };
+          ws[addr].s = {
+            ...(ws[addr].s || {}),
+            fill: { patternType: 'solid', fgColor: { rgb: fgRgb } },
+            font: { color: { rgb: fontRgb } }
+          };
+        }
+      }
+    }
+
     XLSX.utils.book_append_sheet(wb, ws, sheetName);
   }
 
@@ -817,6 +976,10 @@
       if (entries.length > 0) {
         const detail = entries.map(([orig, alias]) => `${getDefaultHeaderLabel(orig)} → ${alias}`).join('; ');
         summaryRows.push({ Keterangan: `Nama Kolom Kustom (${label})`, Nilai: detail });
+      }
+      const colorCount = state.rowColorCounts[tab] || 0;
+      if (colorCount > 0) {
+        summaryRows.push({ Keterangan: `Baris Berwarna (${label})`, Nilai: `${colorCount} baris` });
       }
     });
 
@@ -1018,6 +1181,56 @@
   el('btnExportXlsx').addEventListener('click', exportXlsx);
   el('btnExportCsv').addEventListener('click', exportCsv);
 
+  // Row color controls
+  el('btnResetRowColors').addEventListener('click', () => {
+    resetRowColors(state.activeTab);
+    renderTable({ skipColPickerList: true });
+    showToast(`Semua warna baris pada tab ${TAB_LABELS[state.activeTab]} dihapus.`, 'info');
+  });
+
+  el('resultTbody').addEventListener('click', (e) => {
+    const btn = e.target && e.target.closest ? e.target.closest('button[data-row-color-idx]') : null;
+    if (!btn) return;
+    e.stopPropagation();
+    const idx = parseInt(btn.dataset.rowColorIdx, 10);
+    const rowObj = Number.isInteger(idx) ? renderedPageRows[idx] : null;
+    if (!rowObj) return;
+    if (state.activeColorRow === rowObj) {
+      closeRowColorPopover();
+    } else {
+      openRowColorPopover(rowObj, btn);
+    }
+  });
+
+  el('rowColorPopover').addEventListener('click', (e) => {
+    e.stopPropagation();
+  });
+
+  el('rowColorSwatches').addEventListener('click', (e) => {
+    const btn = e.target && e.target.closest ? e.target.closest('button[data-color]') : null;
+    if (!btn || !state.activeColorRow) return;
+    setRowColor(state.activeTab, state.activeColorRow, btn.dataset.color);
+    closeRowColorPopover();
+    renderTable({ skipColPickerList: true });
+  });
+
+  el('customRowColorInput').addEventListener('input', (e) => {
+    if (!state.activeColorRow) return;
+    setRowColor(state.activeTab, state.activeColorRow, e.target.value);
+    renderTable({ skipColPickerList: true });
+  });
+
+  el('btnClearSingleRowColor').addEventListener('click', () => {
+    if (!state.activeColorRow) return;
+    setRowColor(state.activeTab, state.activeColorRow, '');
+    closeRowColorPopover();
+    renderTable({ skipColPickerList: true });
+  });
+
+  el('resultTableScroll').addEventListener('scroll', () => {
+    if (state.activeColorRow) closeRowColorPopover();
+  });
+
   // Column Picker events
   el('btnColumnPicker').addEventListener('click', (e) => {
     e.stopPropagation();
@@ -1122,16 +1335,24 @@
   });
 
   document.addEventListener('click', (e) => {
-    if (!state.colPickerOpen) return;
-    const wrap = el('colPickerWrap');
-    if (wrap && !wrap.contains(e.target)) {
-      setColPickerOpen(false);
+    if (state.colPickerOpen) {
+      const wrap = el('colPickerWrap');
+      if (wrap && !wrap.contains(e.target)) {
+        setColPickerOpen(false);
+      }
+    }
+    if (state.activeColorRow) {
+      const pop = el('rowColorPopover');
+      if (pop && !pop.contains(e.target)) {
+        closeRowColorPopover();
+      }
     }
   });
 
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && state.colPickerOpen) {
-      setColPickerOpen(false);
+    if (e.key === 'Escape') {
+      if (state.activeColorRow) closeRowColorPopover();
+      if (state.colPickerOpen) setColPickerOpen(false);
     }
   });
 
@@ -1172,6 +1393,7 @@
       state.colSearchQuery = '';
       const colSearch = el('colSearchInput');
       if (colSearch) colSearch.value = '';
+      closeRowColorPopover();
       setColPickerOpen(false);
       renderTable();
     });
